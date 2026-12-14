@@ -1,0 +1,1575 @@
+--[[
+    SybrixHub UI Module (Mobile Landscape Responsive - Overlay Dropdowns & Full Sync)
+    Returns a handle table containing UI references, controls, status labels, and helpers.
+]]
+
+return function(opts)
+    opts = opts or {}
+
+    local Players = game:GetService("Players")
+    local UserInputService = game:GetService("UserInputService")
+    local TweenService = game:GetService("TweenService")
+    local Lighting = game:GetService("Lighting")
+    local CoreGui = game:GetService("CoreGui")
+
+    local LocalPlayer = Players.LocalPlayer
+    local UI_NAME = opts.UiName or "SybrixHub_Moondiety"
+
+    local function getGuiParent()
+        local ok, parent = pcall(function()
+            if gethui then return gethui() end
+            return CoreGui
+        end)
+        return (ok and parent) or LocalPlayer:WaitForChild("PlayerGui")
+    end
+
+    local GuiParent = getGuiParent()
+    local existing = GuiParent:FindFirstChild(UI_NAME)
+    if existing then
+        existing:Destroy()
+    end
+
+    local State = opts.State or {
+        LaglessMode = false,
+        Minimized = false,
+        ActiveTab = "Main / Auto Farm",
+        ToggleKey = Enum.KeyCode.RightControl,
+        ShowKeybindsHUD = true,
+        AntiAFK = true,
+        AutoTeam = false,
+        PreferredTeam = "Pirates",
+        AutoRejoin = false,
+        Running = true,
+
+        AutoFarmLevel = false,
+        AutoQuest = true,
+        AutoFarmNearest = false,
+        WeaponMasteryFarm = false,
+        AutoChest = false,
+        SelectedWeapon = "Melee",
+        HoverDistance = 12,
+        SearchRange = 350,
+
+        FruitESP = false,
+        AutoCollectFruit = false,
+        AutoRandomFruit = false,
+        AutoBuyDealer = false,
+        FruitMasteryFarm = false,
+        FruitSkills = { Z = true, X = true, C = true, V = false, F = false },
+        FruitServerHop = false,
+        WebhookURL = "",
+        RollCooldownSec = 7200,
+        RollTimerEnd = 0,
+        SessionRolls = 0,
+
+        SwordGunQuests = false,
+        FightingStyleUnlock = false,
+        SelectedFightingStyle = "Godhuman",
+        MaterialFarm = false,
+        SelectedMaterial = "Ectoplasm",
+        ObservationHaki = false,
+
+        AutoBoss = false,
+        SelectedBoss = "rip_indra",
+        AutoRaidAwaken = false,
+        SelectedRaid = "Dough",
+        AutoLawDungeon = false,
+
+        SeaEventFarm = false,
+        MirageKitsuneAlert = false,
+        AutoLeviathan = false,
+        AutoFish = false,
+
+        AutoStats = false,
+        SelectedStat = "Melee",
+        RaceV4Trials = false,
+        RaceRerollDraco = false,
+
+        SilentAim = false,
+        FastAttack = false,
+        AutoBounty = false,
+        SafeMode = true,
+        SafeHealthPct = 30,
+
+        SelectedSea = "Third Sea",
+        SelectedIsland = "Castle on the Sea",
+        SelectedNPC = "Blox Fruit Gacha",
+        PlayerESP = false,
+        ChestESP = false,
+
+        ServerHopMode = "Low Player",
+
+        TradeOffer = "",
+        TradeRequest = "",
+        TradeTag = "Fair",
+        LogFruitRolls = true,
+        LogNotableDrops = true,
+        SessionEvents = 0,
+
+        AutoDojoBelt = false,
+        SelectedBelt = "Black Belt",
+        AutoDragonHunter = false,
+        SelectedCraftItem = "Dragonheart",
+        AutoDracoProgress = false,
+    }
+
+    local GameInfo = opts.GameInfo or { Name = "Blox Fruits" }
+    local CurrentSea = opts.CurrentSea or "Unknown Sea"
+    local onCloseCallback = opts.OnClose
+    local onEmergencyStop = opts.OnEmergencyStop
+    local onRedeemCodes = opts.OnRedeemCodes
+    local onServerHop = opts.OnServerHop
+    local onTeleportIsland = opts.OnTeleportIsland
+    local onTeleportNPC = opts.OnTeleportNPC
+
+    local Connections = {}
+    local ActiveTweens = setmetatable({}, { __mode = "k" })
+    local ActiveDropdownClose = nil
+
+    local function trackConn(conn)
+        table.insert(Connections, conn)
+        return conn
+    end
+
+    local function cancelObjectTweens(obj)
+        local list = ActiveTweens[obj]
+        if list then
+            for _, tw in ipairs(list) do
+                pcall(function() tw:Cancel() end)
+            end
+            table.clear(list)
+        end
+    end
+
+    local function disconnectLocalUI()
+        if ActiveDropdownClose then
+            pcall(ActiveDropdownClose)
+            ActiveDropdownClose = nil
+        end
+        for obj in pairs(ActiveTweens) do
+            cancelObjectTweens(obj)
+        end
+        for _, conn in ipairs(Connections) do
+            pcall(function() conn:Disconnect() end)
+        end
+        table.clear(Connections)
+    end
+
+    ----------------------------------------------------------------------------
+    -- THEME & VISUAL TOKENS
+    ----------------------------------------------------------------------------
+    local Theme = opts.Theme or {
+        WindowBg      = Color3.fromRGB(16, 14, 15),
+        TopBarBg      = Color3.fromRGB(22, 18, 20),
+        SidebarBg     = Color3.fromRGB(19, 16, 18),
+        CardBg        = Color3.fromRGB(25, 20, 23),
+        CardBgTop     = Color3.fromRGB(30, 24, 28),
+        ControlBg     = Color3.fromRGB(32, 26, 30),
+        ControlHover  = Color3.fromRGB(40, 32, 37),
+        BorderIdle    = Color3.fromRGB(45, 35, 40),
+        BorderActive  = Color3.fromRGB(196, 36, 52),
+        Crimson       = Color3.fromRGB(196, 36, 52),
+        CrimsonBright = Color3.fromRGB(225, 52, 70),
+        CrimsonDim    = Color3.fromRGB(85, 22, 30),
+        TextPrimary   = Color3.fromRGB(245, 241, 243),
+        TextSecondary = Color3.fromRGB(178, 167, 173),
+        TextMuted     = Color3.fromRGB(128, 118, 124),
+        Success       = Color3.fromRGB(68, 198, 122),
+        Warning       = Color3.fromRGB(232, 168, 56),
+    }
+
+    local function playTween(obj, props, duration)
+        if not obj or not obj.Parent then return end
+        cancelObjectTweens(obj)
+
+        if State.LaglessMode then
+            for k, v in pairs(props) do
+                obj[k] = v
+            end
+            return
+        end
+
+        local info = TweenInfo.new(duration or 0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        local tw = TweenService:Create(obj, info, props)
+        ActiveTweens[obj] = ActiveTweens[obj] or {}
+        table.insert(ActiveTweens[obj], tw)
+        tw.Completed:Connect(function()
+            local list = ActiveTweens[obj]
+            if list then
+                local idx = table.find(list, tw)
+                if idx then table.remove(list, idx) end
+            end
+        end)
+        tw:Play()
+    end
+
+    local function addCorner(parent, radius)
+        local c = Instance.new("UICorner")
+        c.CornerRadius = UDim.new(0, radius or 6)
+        c.Parent = parent
+        return c
+    end
+
+    local function addStroke(parent, color, thickness, transparency)
+        local s = Instance.new("UIStroke")
+        s.Color = color or Theme.BorderIdle
+        s.Thickness = thickness or 1
+        s.Transparency = transparency or 0
+        s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        s.Parent = parent
+        return s
+    end
+
+    ----------------------------------------------------------------------------
+    -- ROOT SCREEN GUI & LANDSCAPE-ADAPTIVE WINDOW
+    ----------------------------------------------------------------------------
+    local ScreenGui = Instance.new("ScreenGui")
+    ScreenGui.Name = UI_NAME
+    ScreenGui.ResetOnSpawn = false
+    ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    ScreenGui.IgnoreGuiInset = true
+    ScreenGui.Parent = GuiParent
+
+    local TOPBAR_H = 40
+    local SIDEBAR_W = 148
+
+    local MainFrame = Instance.new("Frame")
+    MainFrame.Name = "MainFrame"
+    MainFrame.Size = UDim2.new(0, 620, 0, 340)
+    MainFrame.Position = UDim2.new(0.5, -310, 0.5, -170)
+    MainFrame.BackgroundColor3 = Theme.WindowBg
+    MainFrame.BorderSizePixel = 0
+    MainFrame.ClipsDescendants = true
+    MainFrame.Parent = ScreenGui
+    addCorner(MainFrame, 8)
+    local MainStroke = addStroke(MainFrame, Theme.BorderIdle, 1, 0)
+
+    local SizeConstraint = Instance.new("UISizeConstraint")
+    SizeConstraint.MinSize = Vector2.new(440, 230)
+    SizeConstraint.MaxSize = Vector2.new(700, 440)
+    SizeConstraint.Parent = MainFrame
+
+    -- TopBar
+    local TopBar = Instance.new("Frame")
+    TopBar.Name = "TopBar"
+    TopBar.Size = UDim2.new(1, 0, 0, TOPBAR_H)
+    TopBar.BackgroundColor3 = Theme.TopBarBg
+    TopBar.BorderSizePixel = 0
+    TopBar.ZIndex = 3
+    TopBar.Parent = MainFrame
+
+    local TopDivider = Instance.new("Frame")
+    TopDivider.Size = UDim2.new(1, 0, 0, 1)
+    TopDivider.Position = UDim2.new(0, 0, 1, -1)
+    TopDivider.BackgroundColor3 = Theme.BorderIdle
+    TopDivider.BorderSizePixel = 0
+    TopDivider.ZIndex = 4
+    TopDivider.Parent = TopBar
+
+    local BrandBadge = Instance.new("Frame")
+    BrandBadge.Size = UDim2.new(0, 7, 0, 7)
+    BrandBadge.Position = UDim2.new(0, 10, 0.5, -3)
+    BrandBadge.BackgroundColor3 = Theme.Crimson
+    BrandBadge.BorderSizePixel = 0
+    BrandBadge.ZIndex = 4
+    BrandBadge.Parent = TopBar
+    addCorner(BrandBadge, 4)
+
+    local BrandTitle = Instance.new("TextLabel")
+    BrandTitle.Size = UDim2.new(0, 96, 1, 0)
+    BrandTitle.Position = UDim2.new(0, 22, 0, 0)
+    BrandTitle.BackgroundTransparency = 1
+    BrandTitle.Text = "SYBRIXHUB"
+    BrandTitle.Font = Enum.Font.GothamBold
+    BrandTitle.TextSize = 13
+    BrandTitle.TextColor3 = Theme.TextPrimary
+    BrandTitle.TextXAlignment = Enum.TextXAlignment.Left
+    BrandTitle.ZIndex = 4
+    BrandTitle.Parent = TopBar
+
+    local SeaPill = Instance.new("TextLabel")
+    SeaPill.Size = UDim2.new(0, 156, 0, 22)
+    SeaPill.Position = UDim2.new(0, 114, 0.5, -11)
+    SeaPill.BackgroundColor3 = Theme.ControlBg
+    SeaPill.Text = string.format(" %s • %s", tostring(GameInfo.Name or "Blox Fruits"), tostring(CurrentSea))
+    SeaPill.Font = Enum.Font.GothamMedium
+    SeaPill.TextSize = 10
+    SeaPill.TextColor3 = Theme.TextSecondary
+    SeaPill.TextTruncate = Enum.TextTruncate.AtEnd
+    SeaPill.ZIndex = 4
+    SeaPill.Parent = TopBar
+    addCorner(SeaPill, 5)
+    addStroke(SeaPill, Theme.BorderIdle, 1, 0)
+
+    local MinBtn = Instance.new("TextButton")
+    MinBtn.Size = UDim2.new(0, 30, 0, 28)
+    MinBtn.Position = UDim2.new(1, -68, 0.5, -14)
+    MinBtn.BackgroundColor3 = Theme.ControlBg
+    MinBtn.Text = "—"
+    MinBtn.Font = Enum.Font.GothamBold
+    MinBtn.TextSize = 12
+    MinBtn.TextColor3 = Theme.TextSecondary
+    MinBtn.AutoButtonColor = false
+    MinBtn.ZIndex = 4
+    MinBtn.Parent = TopBar
+    addCorner(MinBtn, 5)
+    addStroke(MinBtn, Theme.BorderIdle, 1, 0)
+
+    local CloseBtn = Instance.new("TextButton")
+    CloseBtn.Size = UDim2.new(0, 30, 0, 28)
+    CloseBtn.Position = UDim2.new(1, -34, 0.5, -14)
+    CloseBtn.BackgroundColor3 = Theme.ControlBg
+    CloseBtn.Text = "×"
+    CloseBtn.Font = Enum.Font.GothamBold
+    CloseBtn.TextSize = 15
+    CloseBtn.TextColor3 = Theme.TextSecondary
+    CloseBtn.AutoButtonColor = false
+    CloseBtn.ZIndex = 4
+    CloseBtn.Parent = TopBar
+    addCorner(CloseBtn, 5)
+    addStroke(CloseBtn, Theme.BorderIdle, 1, 0)
+
+    local RestorePill = Instance.new("TextButton")
+    RestorePill.Name = "RestorePill"
+    RestorePill.Size = UDim2.new(0, 176, 0, 32)
+    RestorePill.Position = UDim2.new(0.5, -88, 0, 10)
+    RestorePill.BackgroundColor3 = Theme.TopBarBg
+    RestorePill.Text = "  SYBRIXHUB  •  OPEN"
+    RestorePill.Font = Enum.Font.GothamBold
+    RestorePill.TextSize = 11
+    RestorePill.TextColor3 = Theme.TextPrimary
+    RestorePill.AutoButtonColor = false
+    RestorePill.Visible = false
+    RestorePill.ZIndex = 10
+    RestorePill.Parent = ScreenGui
+    addCorner(RestorePill, 16)
+    addStroke(RestorePill, Theme.Crimson, 1, 0.25)
+
+    -- Compact Keybinds & Status HUD
+    local KeybindsHUD = Instance.new("Frame")
+    KeybindsHUD.Name = "KeybindsHUD"
+    KeybindsHUD.Size = UDim2.new(0, 164, 0, 94)
+    KeybindsHUD.Position = UDim2.new(1, -172, 0, 10)
+    KeybindsHUD.BackgroundColor3 = Theme.TopBarBg
+    KeybindsHUD.BackgroundTransparency = 0.1
+    KeybindsHUD.BorderSizePixel = 0
+    KeybindsHUD.ZIndex = 8
+    KeybindsHUD.Parent = ScreenGui
+    addCorner(KeybindsHUD, 7)
+    addStroke(KeybindsHUD, Theme.BorderIdle, 1, 0)
+
+    local HUDHeader = Instance.new("TextLabel")
+    HUDHeader.Size = UDim2.new(1, -12, 0, 18)
+    HUDHeader.Position = UDim2.new(0, 8, 0, 3)
+    HUDHeader.BackgroundTransparency = 1
+    HUDHeader.Text = "KEYBINDS & STATUS"
+    HUDHeader.Font = Enum.Font.GothamBold
+    HUDHeader.TextSize = 10
+    HUDHeader.TextColor3 = Theme.CrimsonBright
+    HUDHeader.TextXAlignment = Enum.TextXAlignment.Left
+    HUDHeader.ZIndex = 9
+    HUDHeader.Parent = KeybindsHUD
+
+    local HUDList = Instance.new("TextLabel")
+    HUDList.Size = UDim2.new(1, -14, 1, -22)
+    HUDList.Position = UDim2.new(0, 8, 0, 20)
+    HUDList.BackgroundTransparency = 1
+    HUDList.Text = "[RCTRL] UI\n[F1] Farm: OFF\n[F2] Safe: ON\nMode: Quality"
+    HUDList.Font = Enum.Font.Code
+    HUDList.TextSize = 10
+    HUDList.TextColor3 = Theme.TextSecondary
+    HUDList.TextXAlignment = Enum.TextXAlignment.Left
+    HUDList.TextYAlignment = Enum.TextYAlignment.Top
+    HUDList.ZIndex = 9
+    HUDList.Parent = KeybindsHUD
+
+    -- Shared Floating Dropdown Overlay (prevents scroll/card shift on mobile)
+    local DropdownOverlay = Instance.new("ScrollingFrame")
+    DropdownOverlay.Name = "DropdownOverlay"
+    DropdownOverlay.Size = UDim2.new(0, 180, 0, 140)
+    DropdownOverlay.Position = UDim2.new(0, 0, 0, 0)
+    DropdownOverlay.BackgroundColor3 = Theme.TopBarBg
+    DropdownOverlay.BorderSizePixel = 0
+    DropdownOverlay.ScrollBarThickness = 3
+    DropdownOverlay.ScrollBarImageColor3 = Theme.Crimson
+    DropdownOverlay.CanvasSize = UDim2.new(0, 0, 0, 0)
+    DropdownOverlay.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    DropdownOverlay.Visible = false
+    DropdownOverlay.ZIndex = 20
+    DropdownOverlay.Parent = ScreenGui
+    addCorner(DropdownOverlay, 6)
+    local OverlayStroke = addStroke(DropdownOverlay, Theme.Crimson, 1, 0)
+
+    local OverlayPad = Instance.new("UIPadding")
+    OverlayPad.PaddingTop = UDim.new(0, 4)
+    OverlayPad.PaddingBottom = UDim.new(0, 4)
+    OverlayPad.PaddingLeft = UDim.new(0, 4)
+    OverlayPad.PaddingRight = UDim.new(0, 4)
+    OverlayPad.Parent = DropdownOverlay
+
+    local OverlayLayout = Instance.new("UIListLayout")
+    OverlayLayout.Padding = UDim.new(0, 3)
+    OverlayLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    OverlayLayout.Parent = DropdownOverlay
+
+    local function updateHUDVisibility()
+        local cam = workspace.CurrentCamera
+        local vp = cam and cam.ViewportSize or Vector2.new(667, 375)
+        local isNarrow = vp.X <= 740
+        local hideForOverlap = isNarrow and MainFrame.Visible and not State.Minimized
+        KeybindsHUD.Visible = (not State.LaglessMode) and (State.ShowKeybindsHUD ~= false) and (not hideForOverlap)
+    end
+
+    local function clampWindowPosition(pos)
+        local cam = workspace.CurrentCamera
+        local vp = cam and cam.ViewportSize or Vector2.new(667, 375)
+        local isCompact = vp.Y <= 430 or vp.X <= 740
+        local topPad = isCompact and 10 or 4
+        local sidePad = 6
+
+        local w = MainFrame.AbsoluteSize.X
+        local h = MainFrame.AbsoluteSize.Y
+
+        local minX = sidePad
+        local maxX = math.max(minX, vp.X - w - sidePad)
+        local minY = topPad
+        local maxY = math.max(minY, vp.Y - h - sidePad)
+
+        return UDim2.new(
+            0, math.clamp(pos.X.Offset, minX, maxX),
+            0, math.clamp(pos.Y.Offset, minY, maxY)
+        )
+    end
+
+    local function fitToViewport()
+        if ActiveDropdownClose then
+            ActiveDropdownClose()
+            ActiveDropdownClose = nil
+        end
+
+        local cam = workspace.CurrentCamera
+        local vp = cam and cam.ViewportSize or Vector2.new(667, 375)
+        local isCompactLandscape = vp.Y <= 430 or vp.X <= 740
+        local topSafePad = isCompactLandscape and 10 or 0
+
+        local targetW = math.clamp(vp.X - (isCompactLandscape and 24 or 60), 440, 700)
+        local targetH = math.clamp(vp.Y - (isCompactLandscape and (20 + topSafePad) or 44), 230, 440)
+        local centerY = math.floor((vp.Y - targetH) / 2) + math.floor(topSafePad / 2)
+
+        MainFrame.Size = UDim2.new(0, targetW, 0, targetH)
+        MainFrame.Position = UDim2.new(0, math.floor((vp.X - targetW) / 2), 0, math.max(topSafePad, centerY))
+        updateHUDVisibility()
+    end
+
+    local camConn
+    local function bindCamera()
+        if camConn then
+            camConn:Disconnect()
+            camConn = nil
+        end
+        local cam = workspace.CurrentCamera
+        if cam then
+            fitToViewport()
+            camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(fitToViewport)
+        end
+    end
+
+    bindCamera()
+    trackConn(workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera))
+    trackConn({
+        Disconnect = function()
+            if camConn then
+                camConn:Disconnect()
+                camConn = nil
+            end
+        end,
+    })
+
+    local AmbientGlow = Instance.new("Frame")
+    AmbientGlow.Name = "AmbientGlow"
+    AmbientGlow.Size = UDim2.new(1, 0, 0, 76)
+    AmbientGlow.Position = UDim2.new(0, 0, 0, 0)
+    AmbientGlow.BackgroundColor3 = Theme.Crimson
+    AmbientGlow.BackgroundTransparency = 0.93
+    AmbientGlow.BorderSizePixel = 0
+    AmbientGlow.ZIndex = 1
+    AmbientGlow.Parent = MainFrame
+
+    local AmbientGrad = Instance.new("UIGradient")
+    AmbientGrad.Rotation = 90
+    AmbientGrad.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.0),
+        NumberSequenceKeypoint.new(1, 1.0),
+    })
+    AmbientGrad.Parent = AmbientGlow
+
+    local Watermark = Instance.new("TextLabel")
+    Watermark.Name = "Watermark"
+    Watermark.Size = UDim2.new(0, 220, 0, 72)
+    Watermark.Position = UDim2.new(1, -230, 1, -76)
+    Watermark.BackgroundTransparency = 1
+    Watermark.Text = "SYBRIX"
+    Watermark.Font = Enum.Font.GothamBlack
+    Watermark.TextSize = 44
+    Watermark.TextColor3 = Theme.Crimson
+    Watermark.TextTransparency = 0.94
+    Watermark.TextXAlignment = Enum.TextXAlignment.Right
+    Watermark.TextYAlignment = Enum.TextYAlignment.Bottom
+    Watermark.ZIndex = 1
+    Watermark.Parent = MainFrame
+
+    ----------------------------------------------------------------------------
+    -- SIDEBAR & CONTENT STAGE
+    ----------------------------------------------------------------------------
+    local Sidebar = Instance.new("ScrollingFrame")
+    Sidebar.Name = "Sidebar"
+    Sidebar.Size = UDim2.new(0, SIDEBAR_W, 1, -TOPBAR_H)
+    Sidebar.Position = UDim2.new(0, 0, 0, TOPBAR_H)
+    Sidebar.BackgroundColor3 = Theme.SidebarBg
+    Sidebar.BorderSizePixel = 0
+    Sidebar.ScrollBarThickness = 2
+    Sidebar.ScrollBarImageColor3 = Theme.Crimson
+    Sidebar.CanvasSize = UDim2.new(0, 0, 0, 0)
+    Sidebar.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    Sidebar.ZIndex = 2
+    Sidebar.Parent = MainFrame
+
+    local SidePad = Instance.new("UIPadding")
+    SidePad.PaddingTop = UDim.new(0, 6)
+    SidePad.PaddingBottom = UDim.new(0, 8)
+    SidePad.PaddingLeft = UDim.new(0, 6)
+    SidePad.PaddingRight = UDim.new(0, 6)
+    SidePad.Parent = Sidebar
+
+    local SideLayout = Instance.new("UIListLayout")
+    SideLayout.Padding = UDim.new(0, 3)
+    SideLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    SideLayout.Parent = Sidebar
+
+    local SideDivider = Instance.new("Frame")
+    SideDivider.Size = UDim2.new(0, 1, 1, -TOPBAR_H)
+    SideDivider.Position = UDim2.new(0, SIDEBAR_W, 0, TOPBAR_H)
+    SideDivider.BackgroundColor3 = Theme.BorderIdle
+    SideDivider.BorderSizePixel = 0
+    SideDivider.ZIndex = 3
+    SideDivider.Parent = MainFrame
+
+    local ContentStage = Instance.new("Frame")
+    ContentStage.Name = "ContentStage"
+    ContentStage.Size = UDim2.new(1, -(SIDEBAR_W + 1), 1, -TOPBAR_H)
+    ContentStage.Position = UDim2.new(0, SIDEBAR_W + 1, 0, TOPBAR_H)
+    ContentStage.BackgroundTransparency = 1
+    ContentStage.ZIndex = 2
+    ContentStage.Parent = MainFrame
+
+    ----------------------------------------------------------------------------
+    -- COMPONENT BUILDERS & FULL STATE SYNC REGISTRY
+    ----------------------------------------------------------------------------
+    local Tabs = {}
+    local TabButtons = {}
+    local Controls = {}
+    local SyncCallbacks = {}
+
+    local function selectTab(name)
+        if ActiveDropdownClose then
+            ActiveDropdownClose()
+            ActiveDropdownClose = nil
+        end
+        if not Tabs[name] then
+            name = "Main / Auto Farm"
+        end
+        State.ActiveTab = name
+        for tabName, p in pairs(Tabs) do
+            local isSelected = (tabName == name)
+            p.Visible = isSelected
+            local info = TabButtons[tabName]
+            info.Accent.Visible = isSelected
+            if isSelected then
+                playTween(info.Button, { BackgroundColor3 = Theme.CrimsonDim, BackgroundTransparency = 0.35 }, 0.12)
+                info.Title.TextColor3 = Theme.TextPrimary
+                info.Title.Font = Enum.Font.GothamBold
+            else
+                playTween(info.Button, { BackgroundTransparency = 1 }, 0.12)
+                info.Title.TextColor3 = Theme.TextSecondary
+                info.Title.Font = Enum.Font.GothamMedium
+            end
+        end
+    end
+
+    local function createTab(name, order)
+        local btn = Instance.new("TextButton")
+        btn.Name = name .. "_TabBtn"
+        btn.Size = UDim2.new(1, 0, 0, 32)
+        btn.BackgroundColor3 = Theme.SidebarBg
+        btn.BackgroundTransparency = 1
+        btn.Text = ""
+        btn.AutoButtonColor = false
+        btn.LayoutOrder = order
+        btn.ZIndex = 3
+        btn.Parent = Sidebar
+        addCorner(btn, 5)
+
+        local accentBar = Instance.new("Frame")
+        accentBar.Name = "AccentBar"
+        accentBar.Size = UDim2.new(0, 3, 0, 16)
+        accentBar.Position = UDim2.new(0, 0, 0.5, -8)
+        accentBar.BackgroundColor3 = Theme.Crimson
+        accentBar.BorderSizePixel = 0
+        accentBar.Visible = false
+        accentBar.ZIndex = 4
+        accentBar.Parent = btn
+        addCorner(accentBar, 2)
+
+        local titleLbl = Instance.new("TextLabel")
+        titleLbl.Size = UDim2.new(1, -18, 1, 0)
+        titleLbl.Position = UDim2.new(0, 11, 0, 0)
+        titleLbl.BackgroundTransparency = 1
+        titleLbl.Text = name
+        titleLbl.Font = Enum.Font.GothamMedium
+        titleLbl.TextSize = 10
+        titleLbl.TextColor3 = Theme.TextSecondary
+        titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+        titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+        titleLbl.ZIndex = 4
+        titleLbl.Parent = btn
+
+        local page = Instance.new("ScrollingFrame")
+        page.Name = name .. "_Page"
+        page.Size = UDim2.new(1, 0, 1, 0)
+        page.BackgroundTransparency = 1
+        page.BorderSizePixel = 0
+        page.ScrollBarThickness = 3
+        page.ScrollBarImageColor3 = Theme.Crimson
+        page.CanvasSize = UDim2.new(0, 0, 0, 0)
+        page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        page.Visible = false
+        page.ZIndex = 2
+        page.Parent = ContentStage
+
+        trackConn(page:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+            if ActiveDropdownClose then
+                ActiveDropdownClose()
+                ActiveDropdownClose = nil
+            end
+        end))
+
+        local pagePad = Instance.new("UIPadding")
+        pagePad.PaddingTop = UDim.new(0, 8)
+        pagePad.PaddingBottom = UDim.new(0, 10)
+        pagePad.PaddingLeft = UDim.new(0, 8)
+        pagePad.PaddingRight = UDim.new(0, 8)
+        pagePad.Parent = page
+
+        local pageLayout = Instance.new("UIListLayout")
+        pageLayout.Padding = UDim.new(0, 7)
+        pageLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        pageLayout.Parent = page
+
+        Tabs[name] = page
+        TabButtons[name] = {
+            Button = btn,
+            Accent = accentBar,
+            Title = titleLbl,
+        }
+
+        btn.MouseEnter:Connect(function()
+            if State.ActiveTab ~= name then
+                playTween(btn, { BackgroundTransparency = 0.45, BackgroundColor3 = Theme.ControlBg }, 0.12)
+            end
+        end)
+
+        btn.MouseLeave:Connect(function()
+            if State.ActiveTab ~= name then
+                playTween(btn, { BackgroundTransparency = 1 }, 0.12)
+            end
+        end)
+
+        btn.MouseButton1Click:Connect(function()
+            selectTab(name)
+        end)
+
+        return page
+    end
+
+    local function createCard(parent, title, subtitle, order)
+        local card = Instance.new("Frame")
+        card.Name = title .. "_Card"
+        card.Size = UDim2.new(1, 0, 0, 0)
+        card.AutomaticSize = Enum.AutomaticSize.Y
+        card.BackgroundColor3 = Theme.CardBg
+        card.BorderSizePixel = 0
+        card.LayoutOrder = order or 1
+        card.ZIndex = 2
+        card.Parent = parent
+        addCorner(card, 7)
+        local stroke = addStroke(card, Theme.BorderIdle, 1, 0)
+
+        local grad = Instance.new("UIGradient")
+        grad.Rotation = 90
+        grad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Theme.CardBgTop),
+            ColorSequenceKeypoint.new(1, Theme.CardBg),
+        })
+        grad.Parent = card
+
+        local pad = Instance.new("UIPadding")
+        pad.PaddingTop = UDim.new(0, 8)
+        pad.PaddingBottom = UDim.new(0, 8)
+        pad.PaddingLeft = UDim.new(0, 8)
+        pad.PaddingRight = UDim.new(0, 8)
+        pad.Parent = card
+
+        local layout = Instance.new("UIListLayout")
+        layout.Padding = UDim.new(0, 5)
+        layout.SortOrder = Enum.SortOrder.LayoutOrder
+        layout.Parent = card
+
+        local headerBox = Instance.new("Frame")
+        headerBox.Size = UDim2.new(1, 0, 0, subtitle and 27 or 16)
+        headerBox.BackgroundTransparency = 1
+        headerBox.LayoutOrder = 0
+        headerBox.ZIndex = 3
+        headerBox.Parent = card
+
+        local titleLbl = Instance.new("TextLabel")
+        titleLbl.Size = UDim2.new(1, 0, 0, 15)
+        titleLbl.BackgroundTransparency = 1
+        titleLbl.Text = title
+        titleLbl.Font = Enum.Font.GothamBold
+        titleLbl.TextSize = 11
+        titleLbl.TextColor3 = Theme.TextPrimary
+        titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+        titleLbl.ZIndex = 3
+        titleLbl.Parent = headerBox
+
+        if subtitle then
+            local subLbl = Instance.new("TextLabel")
+            subLbl.Size = UDim2.new(1, 0, 0, 12)
+            subLbl.Position = UDim2.new(0, 0, 0, 15)
+            subLbl.BackgroundTransparency = 1
+            subLbl.Text = subtitle
+            subLbl.Font = Enum.Font.Gotham
+            subLbl.TextSize = 10
+            subLbl.TextColor3 = Theme.TextMuted
+            subLbl.TextXAlignment = Enum.TextXAlignment.Left
+            subLbl.TextTruncate = Enum.TextTruncate.AtEnd
+            subLbl.ZIndex = 3
+            subLbl.Parent = headerBox
+        end
+
+        return card, stroke, grad
+    end
+
+    local function addToggle(card, label, desc, defaultVal, callback, order, stateKey, controlKey)
+        local initial = defaultVal and true or false
+        if stateKey and State[stateKey] ~= nil then
+            initial = State[stateKey] and true or false
+        end
+
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, desc and 41 or 34)
+        row.BackgroundColor3 = Theme.ControlBg
+        row.BorderSizePixel = 0
+        row.LayoutOrder = order or 1
+        row.ZIndex = 3
+        row.Parent = card
+        addCorner(row, 5)
+        local rowStroke = addStroke(row, Theme.BorderIdle, 1, 0.25)
+
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, -60, 0, 14)
+        lbl.Position = UDim2.new(0, 8, 0, desc and 6 or 10)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = label
+        lbl.Font = Enum.Font.GothamMedium
+        lbl.TextSize = 10
+        lbl.TextColor3 = Theme.TextPrimary
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.TextTruncate = Enum.TextTruncate.AtEnd
+        lbl.ZIndex = 4
+        lbl.Parent = row
+
+        if desc then
+            local sub = Instance.new("TextLabel")
+            sub.Size = UDim2.new(1, -60, 0, 13)
+            sub.Position = UDim2.new(0, 8, 0, 21)
+            sub.BackgroundTransparency = 1
+            sub.Text = desc
+            sub.Font = Enum.Font.Gotham
+            sub.TextSize = 10
+            sub.TextColor3 = Theme.TextMuted
+            sub.TextXAlignment = Enum.TextXAlignment.Left
+            sub.TextTruncate = Enum.TextTruncate.AtEnd
+            sub.ZIndex = 4
+            sub.Parent = row
+        end
+
+        local track = Instance.new("TextButton")
+        track.Size = UDim2.new(0, 42, 0, 22)
+        track.Position = UDim2.new(1, -50, 0.5, -11)
+        track.BackgroundColor3 = initial and Theme.Crimson or Color3.fromRGB(44, 36, 40)
+        track.Text = ""
+        track.AutoButtonColor = false
+        track.ZIndex = 4
+        track.Parent = row
+        addCorner(track, 11)
+
+        local knob = Instance.new("Frame")
+        knob.Size = UDim2.new(0, 16, 0, 16)
+        knob.Position = initial and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
+        knob.BackgroundColor3 = Theme.TextPrimary
+        knob.BorderSizePixel = 0
+        knob.ZIndex = 5
+        knob.Parent = track
+        addCorner(knob, 8)
+
+        local val = initial
+        local function setState(newVal, silent)
+            val = newVal and true or false
+            if stateKey then
+                State[stateKey] = val
+            end
+            playTween(track, { BackgroundColor3 = val and Theme.Crimson or Color3.fromRGB(44, 36, 40) }, 0.14)
+            playTween(knob, { Position = val and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8) }, 0.14)
+            rowStroke.Color = val and Theme.Crimson or Theme.BorderIdle
+            if not silent and callback then
+                callback(val)
+            end
+        end
+
+        track.MouseButton1Click:Connect(function()
+            setState(not val, false)
+        end)
+
+        local handle = { Set = setState, Get = function() return val end }
+        if controlKey then
+            Controls[controlKey] = handle
+        end
+        if stateKey then
+            table.insert(SyncCallbacks, function()
+                local nextVal = State[stateKey] and true or false
+                if nextVal ~= val then
+                    setState(nextVal, true)
+                end
+            end)
+        end
+
+        return handle
+    end
+
+    local function addInput(card, label, placeholder, defaultText, callback, order, stateKey, numericBounds)
+        local initialText = defaultText or ""
+        if stateKey and State[stateKey] ~= nil then
+            initialText = tostring(State[stateKey])
+        end
+
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 36)
+        row.BackgroundColor3 = Theme.ControlBg
+        row.BorderSizePixel = 0
+        row.LayoutOrder = order or 1
+        row.ZIndex = 3
+        row.Parent = card
+        addCorner(row, 5)
+        local rowStroke = addStroke(row, Theme.BorderIdle, 1, 0.25)
+
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(0.42, 0, 1, 0)
+        lbl.Position = UDim2.new(0, 8, 0, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = label
+        lbl.Font = Enum.Font.GothamMedium
+        lbl.TextSize = 10
+        lbl.TextColor3 = Theme.TextPrimary
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.TextTruncate = Enum.TextTruncate.AtEnd
+        lbl.ZIndex = 4
+        lbl.Parent = row
+
+        local box = Instance.new("TextBox")
+        box.Size = UDim2.new(0.54, 0, 0, 26)
+        box.Position = UDim2.new(0.44, 0, 0.5, -13)
+        box.BackgroundColor3 = Theme.WindowBg
+        box.Text = initialText
+        box.PlaceholderText = placeholder or "Enter value..."
+        box.PlaceholderColor3 = Theme.TextMuted
+        box.Font = Enum.Font.Gotham
+        box.TextSize = 10
+        box.TextColor3 = Theme.TextPrimary
+        box.ClearTextOnFocus = false
+        box.ZIndex = 4
+        box.Parent = row
+        addCorner(box, 4)
+        local boxStroke = addStroke(box, Theme.BorderIdle, 1, 0)
+
+        box.Focused:Connect(function()
+            boxStroke.Color = Theme.Crimson
+            rowStroke.Color = Theme.Crimson
+        end)
+
+        box.FocusLost:Connect(function()
+            boxStroke.Color = Theme.BorderIdle
+            rowStroke.Color = Theme.BorderIdle
+
+            local finalText = box.Text
+            if numericBounds then
+                local num = tonumber(finalText)
+                if num then
+                    num = math.clamp(num, numericBounds.min, numericBounds.max)
+                    finalText = tostring(num)
+                    box.Text = finalText
+                    if stateKey then State[stateKey] = num end
+                elseif stateKey and State[stateKey] ~= nil then
+                    finalText = tostring(State[stateKey])
+                    box.Text = finalText
+                end
+            elseif stateKey then
+                State[stateKey] = finalText
+            end
+
+            if callback then
+                callback(finalText)
+            end
+        end)
+
+        if stateKey then
+            table.insert(SyncCallbacks, function()
+                local nextStr = tostring(State[stateKey] or "")
+                if box.Text ~= nextStr then
+                    box.Text = nextStr
+                end
+            end)
+        end
+
+        return box
+    end
+
+    local function addDropdown(card, label, options, defaultOption, callback, order, stateKey)
+        local initialOpt = defaultOption or options[1] or "Select"
+        if stateKey and State[stateKey] ~= nil then
+            initialOpt = tostring(State[stateKey])
+        end
+
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 36)
+        row.BackgroundColor3 = Theme.ControlBg
+        row.BorderSizePixel = 0
+        row.LayoutOrder = order or 1
+        row.ZIndex = 3
+        row.Parent = card
+        addCorner(row, 5)
+        local rowStroke = addStroke(row, Theme.BorderIdle, 1, 0.25)
+
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(0.42, 0, 1, 0)
+        lbl.Position = UDim2.new(0, 8, 0, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = label
+        lbl.Font = Enum.Font.GothamMedium
+        lbl.TextSize = 10
+        lbl.TextColor3 = Theme.TextPrimary
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.TextTruncate = Enum.TextTruncate.AtEnd
+        lbl.ZIndex = 4
+        lbl.Parent = row
+
+        local selected = initialOpt
+        local dropBtn = Instance.new("TextButton")
+        dropBtn.Size = UDim2.new(0.54, 0, 0, 26)
+        dropBtn.Position = UDim2.new(0.44, 0, 0.5, -13)
+        dropBtn.BackgroundColor3 = Theme.WindowBg
+        dropBtn.Text = "  " .. selected .. "  ▾"
+        dropBtn.Font = Enum.Font.GothamMedium
+        dropBtn.TextSize = 10
+        dropBtn.TextColor3 = Theme.TextPrimary
+        dropBtn.TextXAlignment = Enum.TextXAlignment.Left
+        dropBtn.TextTruncate = Enum.TextTruncate.AtEnd
+        dropBtn.AutoButtonColor = false
+        dropBtn.ZIndex = 4
+        dropBtn.Parent = row
+        addCorner(dropBtn, 4)
+        addStroke(dropBtn, Theme.BorderIdle, 1, 0)
+
+        local isOpen = false
+        local function closeOverlay()
+            isOpen = false
+            rowStroke.Color = Theme.BorderIdle
+            dropBtn.Text = "  " .. selected .. "  ▾"
+            if DropdownOverlay.Visible then
+                for _, child in ipairs(DropdownOverlay:GetChildren()) do
+                    if child:IsA("TextButton") then
+                        child:Destroy()
+                    end
+                end
+                DropdownOverlay.Visible = false
+            end
+        end
+
+        local function openOverlay()
+            if ActiveDropdownClose then
+                ActiveDropdownClose()
+                ActiveDropdownClose = nil
+            end
+
+            for _, child in ipairs(DropdownOverlay:GetChildren()) do
+                if child:IsA("TextButton") then
+                    child:Destroy()
+                end
+            end
+
+            local itemH = 28
+            local padH = 8
+            local totalListH = (#options * itemH) + math.max(0, (#options - 1) * 3) + padH
+            local menuH = math.min(totalListH, 152)
+
+            local cam = workspace.CurrentCamera
+            local vp = cam and cam.ViewportSize or Vector2.new(667, 375)
+            local absPos = dropBtn.AbsolutePosition
+            local absSize = dropBtn.AbsoluteSize
+
+            local menuW = math.max(absSize.X, 150)
+            local xPos = math.clamp(absPos.X + absSize.X - menuW, 6, math.max(6, vp.X - menuW - 6))
+
+            local belowY = absPos.Y + absSize.Y + 4
+            local aboveY = absPos.Y - menuH - 4
+            local yPos = (belowY + menuH <= vp.Y - 6) and belowY or math.max(6, aboveY)
+
+            DropdownOverlay.Size = UDim2.new(0, menuW, 0, menuH)
+            DropdownOverlay.Position = UDim2.new(0, xPos, 0, yPos)
+            DropdownOverlay.CanvasPosition = Vector2.zero
+
+            for idx, opt in ipairs(options) do
+                local optBtn = Instance.new("TextButton")
+                optBtn.Size = UDim2.new(1, 0, 0, itemH)
+                optBtn.BackgroundColor3 = (opt == selected) and Theme.CrimsonDim or Theme.ControlBg
+                optBtn.Text = "  " .. opt
+                optBtn.Font = (opt == selected) and Enum.Font.GothamBold or Enum.Font.Gotham
+                optBtn.TextSize = 10
+                optBtn.TextColor3 = (opt == selected) and Theme.TextPrimary or Theme.TextSecondary
+                optBtn.TextXAlignment = Enum.TextXAlignment.Left
+                optBtn.AutoButtonColor = false
+                optBtn.LayoutOrder = idx
+                optBtn.ZIndex = 21
+                optBtn.Parent = DropdownOverlay
+                addCorner(optBtn, 4)
+
+                optBtn.MouseEnter:Connect(function()
+                    optBtn.BackgroundColor3 = Theme.CrimsonDim
+                    optBtn.TextColor3 = Theme.TextPrimary
+                end)
+                optBtn.MouseLeave:Connect(function()
+                    local active = (opt == selected)
+                    optBtn.BackgroundColor3 = active and Theme.CrimsonDim or Theme.ControlBg
+                    optBtn.TextColor3 = active and Theme.TextPrimary or Theme.TextSecondary
+                end)
+                optBtn.MouseButton1Click:Connect(function()
+                    selected = opt
+                    if stateKey then
+                        State[stateKey] = opt
+                    end
+                    closeOverlay()
+                    if ActiveDropdownClose == closeOverlay then
+                        ActiveDropdownClose = nil
+                    end
+                    if callback then
+                        callback(opt)
+                    end
+                end)
+            end
+
+            isOpen = true
+            rowStroke.Color = Theme.Crimson
+            dropBtn.Text = "  " .. selected .. "  ▴"
+            DropdownOverlay.Visible = true
+            ActiveDropdownClose = closeOverlay
+        end
+
+        dropBtn.MouseButton1Click:Connect(function()
+            if isOpen then
+                closeOverlay()
+                ActiveDropdownClose = nil
+            else
+                openOverlay()
+            end
+        end)
+
+        if stateKey then
+            table.insert(SyncCallbacks, function()
+                local nextOpt = tostring(State[stateKey] or initialOpt)
+                if nextOpt ~= selected then
+                    selected = nextOpt
+                    dropBtn.Text = "  " .. selected .. (isOpen and "  ▴" or "  ▾")
+                end
+            end)
+        end
+
+        return {
+            Get = function() return selected end,
+            Set = function(v)
+                selected = v
+                if stateKey then
+                    State[stateKey] = v
+                end
+                dropBtn.Text = "  " .. selected .. (isOpen and "  ▴" or "  ▾")
+            end
+        }
+    end
+
+    local function addButton(card, text, isPrimary, callback, order)
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, 0, 0, 34)
+        btn.BackgroundColor3 = isPrimary and Theme.Crimson or Theme.ControlBg
+        btn.Text = text
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 10
+        btn.TextColor3 = Theme.TextPrimary
+        btn.TextTruncate = Enum.TextTruncate.AtEnd
+        btn.AutoButtonColor = false
+        btn.LayoutOrder = order or 1
+        btn.ZIndex = 3
+        btn.Parent = card
+        addCorner(btn, 5)
+        addStroke(btn, isPrimary and Theme.CrimsonBright or Theme.BorderIdle, 1, 0.15)
+
+        btn.MouseEnter:Connect(function()
+            playTween(btn, { BackgroundColor3 = isPrimary and Theme.CrimsonBright or Theme.ControlHover }, 0.1)
+        end)
+        btn.MouseLeave:Connect(function()
+            playTween(btn, { BackgroundColor3 = isPrimary and Theme.Crimson or Theme.ControlBg }, 0.1)
+        end)
+        btn.MouseButton1Click:Connect(function()
+            if callback then
+                callback()
+            end
+        end)
+
+        return btn
+    end
+
+    local function addStatusBox(card, initialText, order)
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, 0, 0, 0)
+        lbl.AutomaticSize = Enum.AutomaticSize.Y
+        lbl.BackgroundColor3 = Theme.WindowBg
+        lbl.Text = initialText
+        lbl.Font = Enum.Font.Code
+        lbl.TextSize = 10
+        lbl.TextColor3 = Theme.TextSecondary
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.TextYAlignment = Enum.TextYAlignment.Top
+        lbl.TextWrapped = true
+        lbl.LayoutOrder = order or 99
+        lbl.ZIndex = 3
+        lbl.Parent = card
+        addCorner(lbl, 5)
+        addStroke(lbl, Theme.BorderIdle, 1, 0.35)
+
+        local p = Instance.new("UIPadding")
+        p.PaddingTop = UDim.new(0, 5)
+        p.PaddingBottom = UDim.new(0, 5)
+        p.PaddingLeft = UDim.new(0, 7)
+        p.PaddingRight = UDim.new(0, 7)
+        p.Parent = lbl
+
+        return lbl
+    end
+
+    local function syncFromState()
+        for _, fn in ipairs(SyncCallbacks) do
+            pcall(fn)
+        end
+        updateHUDVisibility()
+    end
+
+    ----------------------------------------------------------------------------
+    -- ALL 11 TABS
+    ----------------------------------------------------------------------------
+    local TabMain     = createTab("Main / Auto Farm",  1)
+    local TabFruits   = createTab("Fruits",            2)
+    local TabQuests   = createTab("Quests & Items",    3)
+    local TabBosses   = createTab("Bosses & Raids",    4)
+    local TabSea      = createTab("Sea & Events",      5)
+    local TabStats    = createTab("Stats & Race",      6)
+    local TabCombat   = createTab("Combat & PvP",      7)
+    local TabTeleport = createTab("Teleport & ESP",    8)
+    local TabSettings = createTab("Settings & Misc",   9)
+    local TabTrading  = createTab("Trading & Webhook", 10)
+    local TabDojo     = createTab("Dojo & Dragon",     11)
+
+    local farmStatus, fruitStatus, teleStatus, perfStatus, miscStatus, tradeSummary, dojoStatus
+
+    -- [MAIN / AUTO FARM]
+    local cFarmCore = createCard(TabMain, "Level & Mob Grinding", "Level-based mob/quest matching and hover positioning", 1)
+    farmStatus = addStatusBox(cFarmCore, "Status: Idle  |  Weapon: Melee  |  Hover: 12 studs", 1)
+    addToggle(cFarmCore, "Auto Farm Level", "Matches level-band mobs & quests across Seas 1-3", false, function(v)
+        farmStatus.Text = v and ("Status: Farming Level (" .. State.SelectedWeapon .. ")") or "Status: Idle"
+    end, 2, "AutoFarmLevel", "FarmLevel")
+    addToggle(cFarmCore, "Auto Quest", "Accepts the quest for your current level band when farming", true, nil, 3, "AutoQuest", "AutoQuest")
+    addToggle(cFarmCore, "Auto Farm Nearest", "Targets closest valid enemy within search range", false, nil, 4, "AutoFarmNearest", "AutoFarmNearest")
+    addDropdown(cFarmCore, "Weapon Selector", { "Melee", "Sword", "Gun", "Blox Fruit" }, "Melee", function(v)
+        farmStatus.Text = "Weapon selected: " .. v
+    end, 5, "SelectedWeapon")
+
+    local cFarmExtra = createCard(TabMain, "Mastery & Chest Collection", "Secondary farming utilities with throttled scans", 2)
+    addToggle(cFarmExtra, "Weapon Mastery Farm", "Finishes targets with selected weapon for mastery", false, nil, 1, "WeaponMasteryFarm", "WeaponMasteryFarm")
+    addToggle(cFarmExtra, "Auto Chest", "Collects nearby spawned chests on slow scan interval", false, nil, 2, "AutoChest", "AutoChest")
+    addInput(cFarmExtra, "Hover Distance", "12", tostring(State.HoverDistance or 12), function(txt)
+        farmStatus.Text = string.format("Status: %s  |  Weapon: %s  |  Hover: %s studs",
+            State.AutoFarmLevel and ("Farming Level (" .. State.SelectedWeapon .. ")") or "Idle",
+            State.SelectedWeapon,
+            txt)
+    end, 3, "HoverDistance", { min = 4, max = 40 })
+
+    -- [FRUITS]
+    local cFruitWorld = createCard(TabFruits, "World Fruits & Gacha", "Client-side ESP, pickup, and gacha cooldown tracking", 1)
+    fruitStatus = addStatusBox(cFruitWorld, "Gacha Cooldown: Ready  |  Session Rolls: 0", 1)
+    addToggle(cFruitWorld, "Fruit ESP", "Highlights spawned fruits (disabled in Lagless Mode)", false, nil, 2, "FruitESP", "FruitESP")
+    addToggle(cFruitWorld, "Auto Collect & Store Fruit", "Collects dropped fruits and attempts inventory store", false, nil, 3, "AutoCollectFruit", "AutoCollectFruit")
+    addToggle(cFruitWorld, "Auto Random Fruit (Gacha)", "Rolls gacha automatically when cooldown expires", false, function(v)
+        if v and State.RollTimerEnd <= os.clock() then
+            State.RollTimerEnd = os.clock() + State.RollCooldownSec
+            State.SessionRolls += 1
+        end
+    end, 4, "AutoRandomFruit", "AutoRandomFruit")
+    addToggle(cFruitWorld, "Remote Dealer & Auto Buy", "Checks dealer stock on interval with anti-spam guard", false, nil, 5, "AutoBuyDealer", "AutoBuyDealer")
+
+    local cFruitMastery = createCard(TabFruits, "Fruit Mastery & Hop", "Allowed skill keys and fruit server hopping", 2)
+    addToggle(cFruitMastery, "Fruit Mastery Farm", "Uses enabled fruit skills (Z, X, C, V, F) during farm", false, nil, 1, "FruitMasteryFarm", "FruitMasteryFarm")
+    addToggle(cFruitMastery, "Skill Z / X / C Preset", "Enables Z, X, C core skills (V/F optional)", true, function(v)
+        State.FruitSkills.Z = v
+        State.FruitSkills.X = v
+        State.FruitSkills.C = v
+    end, 2)
+    addToggle(cFruitMastery, "Fruit Server Hop & Webhook", "Hops if no world fruit found and logs to webhook", false, nil, 3, "FruitServerHop", "FruitServerHop")
+
+    -- [QUESTS & ITEMS]
+    local cQuests = createCard(TabQuests, "Progression & Unlock Quests", "Track and automate item, style, and instinct prerequisites", 1)
+    addToggle(cQuests, "Sword & Gun Quests", "Automates quest steps for legendary swords & guns", false, nil, 1, "SwordGunQuests", "SwordGunQuests")
+    addToggle(cQuests, "Fighting Style Unlock", "Tracks mastery and purchase steps for styles", false, nil, 2, "FightingStyleUnlock", "FightingStyleUnlock")
+    addDropdown(cQuests, "Fighting Style", {
+        "Godhuman", "Sanguine Art", "Dragon Talon", "Electric Claw", "Sharkman Karate", "Death Step", "Superhuman"
+    }, "Godhuman", nil, 3, "SelectedFightingStyle")
+
+    local cMaterials = createCard(TabQuests, "Materials & Observation Haki", "Targeted drop farming and instinct training", 2)
+    addToggle(cMaterials, "Material Farm", "Farms mobs tied to the selected crafting material", false, nil, 1, "MaterialFarm", "MaterialFarm")
+    addDropdown(cMaterials, "Material Target", {
+        "Ectoplasm", "Scrap Metal", "Leather", "Magma Ore", "Mystic Droplet", "Demonic Wisp", "Vampire Fang", "Conjured Cocoa"
+    }, "Ectoplasm", nil, 2, "SelectedMaterial")
+    addToggle(cMaterials, "Observation Haki", "Trains Observation/Instinct checks safely", false, nil, 3, "ObservationHaki", "ObservationHaki")
+
+    -- [BOSSES & RAIDS]
+    local cBoss = createCard(TabBosses, "Boss Hunting", "Target specific server bosses when spawned", 1)
+    addToggle(cBoss, "Auto Boss", "Engages selected boss automatically when present", false, nil, 1, "AutoBoss", "AutoBoss")
+    addDropdown(cBoss, "Boss Selector", {
+        "rip_indra", "Dough King", "Cake Prince", "Darkbeard", "Tide Keeper", "Stone", "Island Empress", "Kilo Admiral"
+    }, "rip_indra", nil, 2, "SelectedBoss")
+
+    local cRaids = createCard(TabBosses, "Raids & Awakening", "Chip selection, raid clearing, and Law/Dungeon runs", 2)
+    addToggle(cRaids, "Auto Raid & Awaken", "Clears raid islands and interacts with awakening room", false, nil, 1, "AutoRaidAwaken", "AutoRaidAwaken")
+    addDropdown(cRaids, "Raid Selector", {
+        "Dough", "Buddha", "Flame", "Ice", "Quake", "Light", "Dark", "Rumble", "Magma", "Phoenix"
+    }, "Dough", nil, 2, "SelectedRaid")
+    addToggle(cRaids, "Auto Law / Dungeon", "Automates Order (Law) raid and dungeon rooms", false, nil, 3, "AutoLawDungeon", "AutoLawDungeon")
+
+    -- [SEA & EVENTS]
+    local cSea = createCard(TabSea, "Ocean & Sea Events", "Spaced open-water scanning for sea encounters", 1)
+    addToggle(cSea, "Sea Event Farm", "Targets Terror Sharks, Piranhas, and Sea Beasts", false, nil, 1, "SeaEventFarm", "SeaEventFarm")
+    addToggle(cSea, "Mirage & Kitsune Alert", "Alerts and navigates when Mirage or Kitsune spawns", false, nil, 2, "MirageKitsuneAlert", "MirageKitsuneAlert")
+    addToggle(cSea, "Auto Leviathan", "Assists Leviathan hunt, heart freeze, and escort steps", false, nil, 3, "AutoLeviathan", "AutoLeviathan")
+    addToggle(cSea, "Auto Fish", "Casts, waits for bite, and reels on timed intervals", false, nil, 4, "AutoFish", "AutoFish")
+
+    -- [STATS & RACE]
+    local cStats = createCard(TabStats, "Stat Point Allocation", "Assigns available stat points in clean batches", 1)
+    addToggle(cStats, "Auto Stats", "Allocates points into selected stat automatically", false, nil, 1, "AutoStats", "AutoStats")
+    addDropdown(cStats, "Primary Stat", { "Melee", "Defense", "Sword", "Gun", "Blox Fruit" }, "Melee", nil, 2, "SelectedStat")
+
+    local cRace = createCard(TabStats, "Race V4 & Draco", "Temple trials, gear training, and race progression", 2)
+    addToggle(cRace, "Race V4 & Trials", "Assists Temple of Time trials and V4 awakening", false, nil, 1, "RaceV4Trials", "RaceV4Trials")
+    addToggle(cRace, "Race Reroll / Draco", "Handles race reroll or Draco progression steps", false, nil, 2, "RaceRerollDraco", "RaceRerollDraco")
+
+    -- [COMBAT & PVP]
+    local cCombat = createCard(TabCombat, "Combat & Safe Mode", "PVP assists paired with automatic low-HP retreat", 1)
+    addToggle(cCombat, "Aimbot / Silent Aim", "Aligns skill aim within target range (default OFF)", false, nil, 1, "SilentAim", "SilentAim")
+    addToggle(cCombat, "Kill Aura / Fast Attack", "Throttled fast-attack cadence without frame spikes", false, nil, 2, "FastAttack", "FastAttack")
+    addToggle(cCombat, "Auto Bounty", "Hunts eligible bounty targets while enabled", false, nil, 3, "AutoBounty", "AutoBounty")
+    addToggle(cCombat, "Safe Mode", "Pauses combat and retreats when HP drops low", true, nil, 4, "SafeMode", "SafeMode")
+
+    -- [TELEPORT & ESP]
+    local cTele = createCard(TabTeleport, "Island & NPC Navigation", "Cooldown-guarded one-click travel presets", 1)
+    teleStatus = addStatusBox(cTele, "Ready to teleport  |  Cooldown: 0.0s", 1)
+    addDropdown(cTele, "Target Sea", { "First Sea", "Second Sea", "Third Sea" }, "Third Sea", nil, 2, "SelectedSea")
+    addDropdown(cTele, "Island Preset", {
+        "Castle on the Sea", "Hydra Island", "Tiki Outpost", "Mansion (Floating Turtle)", "Port Town", "Cafe (Second Sea)", "Middle Town (First Sea)"
+    }, "Castle on the Sea", nil, 3, "SelectedIsland")
+    addButton(cTele, "Teleport to Selected Island", true, function()
+        teleStatus.Text = string.format("Teleport queued -> %s (%s)", State.SelectedIsland, State.SelectedSea)
+        if onTeleportIsland then onTeleportIsland(State.SelectedIsland, State.SelectedSea) end
+    end, 4)
+    addDropdown(cTele, "NPC Preset", {
+        "Blox Fruit Gacha", "Blox Fruit Dealer", "Dragon Dojo Trainer", "Awakening Expert", "Nerd (Stats)", "Tort (Race Reroll)"
+    }, "Blox Fruit Gacha", nil, 5, "SelectedNPC")
+    addButton(cTele, "Teleport to Selected NPC", false, function()
+        teleStatus.Text = "NPC Teleport -> " .. State.SelectedNPC
+        if onTeleportNPC then onTeleportNPC(State.SelectedNPC) end
+    end, 6)
+
+    local cESP = createCard(TabTeleport, "Player & Chest ESP", "Throttled highlights (auto-trimmed in Lagless Mode)", 2)
+    addToggle(cESP, "Player ESP", "Displays player distance & health indicators", false, nil, 1, "PlayerESP", "PlayerESP")
+    addToggle(cESP, "Chest ESP", "Highlights active chests through terrain", false, nil, 2, "ChestESP", "ChestESP")
+
+    -- [SETTINGS & MISC]
+    local cPerf = createCard(TabSettings, "Performance & Session Controls", "Low-end device optimization and session safeguards", 1)
+    perfStatus = addStatusBox(cPerf, "Profile: Quality Visuals  |  Shadows: Default  |  HUD: Visible", 1)
+
+    local SavedShadows = Lighting.GlobalShadows
+    local function applyPerformanceMode(enabled)
+        State.LaglessMode = enabled and true or false
+        AmbientGlow.Visible = not State.LaglessMode
+        Watermark.Visible = not State.LaglessMode
+        updateHUDVisibility()
+
+        pcall(function()
+            if State.LaglessMode then
+                SavedShadows = Lighting.GlobalShadows
+                Lighting.GlobalShadows = false
+                Lighting.FogEnd = 9e9
+            else
+                Lighting.GlobalShadows = SavedShadows
+            end
+        end)
+
+        perfStatus.Text = State.LaglessMode
+            and "Profile: LAGLESS / POTATO  |  Shadows: OFF  |  HUD: Hidden"
+            or  ("Profile: Quality Visuals  |  HUD: " .. (State.ShowKeybindsHUD and "Visible" or "Hidden"))
+    end
+
+    addToggle(cPerf, "Lagless / Best Performance", "Disables shadows, tweens, glow & HUD; slows loop ticks", false, function(v)
+        applyPerformanceMode(v)
+    end, 2, "LaglessMode", "LaglessMode")
+    addToggle(cPerf, "Show Keybinds HUD", "Shows or hides the corner keybinds & status box", true, function(v)
+        updateHUDVisibility()
+        perfStatus.Text = string.format("Profile: %s  |  HUD: %s",
+            State.LaglessMode and "LAGLESS" or "Quality Visuals",
+            v and "Visible" or "Hidden")
+    end, 3, "ShowKeybindsHUD", "ShowKeybindsHUD")
+    addToggle(cPerf, "Anti-AFK Protection", "Event-driven Idled bypass to prevent 20-min kick", true, nil, 4, "AntiAFK", "AntiAFK")
+    addToggle(cPerf, "Auto Team Select", "Automatically picks preferred team when neutral", false, nil, 5, "AutoTeam", "AutoTeam")
+    addDropdown(cPerf, "Preferred Team", { "Pirates", "Marines" }, "Pirates", nil, 6, "PreferredTeam")
+    addToggle(cPerf, "Auto Rejoin on Error", "Event-driven reconnect on Roblox error prompts", false, nil, 7, "AutoRejoin", "AutoRejoin")
+    addButton(cPerf, "Emergency Stop All Loops", true, function()
+        State.AutoFarmLevel = false
+        State.AutoQuest = false
+        State.AutoFarmNearest = false
+        State.WeaponMasteryFarm = false
+        State.AutoChest = false
+        State.FruitESP = false
+        State.AutoCollectFruit = false
+        State.AutoRandomFruit = false
+        State.AutoBuyDealer = false
+        State.FruitMasteryFarm = false
+        State.FruitServerHop = false
+        State.SwordGunQuests = false
+        State.FightingStyleUnlock = false
+        State.MaterialFarm = false
+        State.ObservationHaki = false
+        State.AutoBoss = false
+        State.AutoRaidAwaken = false
+        State.AutoLawDungeon = false
+        State.SeaEventFarm = false
+        State.MirageKitsuneAlert = false
+        State.AutoLeviathan = false
+        State.AutoFish = false
+        State.AutoStats = false
+        State.RaceV4Trials = false
+        State.RaceRerollDraco = false
+        State.SilentAim = false
+        State.FastAttack = false
+        State.AutoBounty = false
+        State.PlayerESP = false
+        State.ChestESP = false
+        State.AutoDojoBelt = false
+        State.AutoDragonHunter = false
+        State.AutoDracoProgress = false
+        syncFromState()
+        farmStatus.Text = "Status: Emergency Stopped"
+        perfStatus.Text = "All automation loops halted & toggles synced."
+        if onEmergencyStop then onEmergencyStop() end
+    end, 8)
+
+    local cMisc = createCard(TabSettings, "Codes & Server Hop", "Sequential code redeemer and targeted server hopping", 2)
+    miscStatus = addStatusBox(cMisc, "Codes ready (2x EXP & Stat Resets)", 1)
+    addButton(cMisc, "Redeem Active 2x EXP & Reset Codes", false, function()
+        if onRedeemCodes then
+            onRedeemCodes(miscStatus)
+        end
+    end, 2)
+    addDropdown(cMisc, "Server Hop Mode", { "Low Player", "Fresh Lobby", "Full Moon Check" }, "Low Player", nil, 3, "ServerHopMode")
+    addButton(cMisc, "Server Hop Now", false, function()
+        miscStatus.Text = "Searching servers (" .. State.ServerHopMode .. ")..."
+        if onServerHop then
+            onServerHop(State.ServerHopMode, miscStatus)
+        end
+    end, 4)
+
+    -- [TRADING & WEBHOOK]
+    local cTrade = createCard(TabTrading, "Trade Session Scratchpad", "Client-side offer notes (trade locks remain server-side)", 1)
+    tradeSummary = addStatusBox(cTrade, "Offer: None  |  Request: None  |  Tag: Fair", 1)
+    addInput(cTrade, "Your Offer", "e.g. Kitsune, Leopard", "", function(txt)
+        tradeSummary.Text = string.format("Offer: %s  |  Request: %s  |  Tag: %s",
+            txt ~= "" and txt or "None",
+            State.TradeRequest ~= "" and State.TradeRequest or "None",
+            State.TradeTag)
+    end, 2, "TradeOffer")
+    addInput(cTrade, "Requested Items", "e.g. Perm Buddha, Dragon", "", function(txt)
+        tradeSummary.Text = string.format("Offer: %s  |  Request: %s  |  Tag: %s",
+            State.TradeOffer ~= "" and State.TradeOffer or "None",
+            txt ~= "" and txt or "None",
+            State.TradeTag)
+    end, 3, "TradeRequest")
+    addDropdown(cTrade, "Trade Value Tag", { "Fair", "Overpay", "Underpay", "Goal Trade" }, "Fair", function(v)
+        tradeSummary.Text = string.format("Offer: %s  |  Request: %s  |  Tag: %s",
+            State.TradeOffer ~= "" and State.TradeOffer or "None",
+            State.TradeRequest ~= "" and State.TradeRequest or "None",
+            v)
+    end, 4, "TradeTag")
+
+    local cWebhook = createCard(TabTrading, "Session & Webhook Logger", "Event-driven logging without continuous polling", 2)
+    addInput(cWebhook, "Webhook URL", "https://discord.com/api/webhooks/...", "", nil, 1, "WebhookURL")
+    addToggle(cWebhook, "Log Fruit Rolls & Spawns", "Records gacha rolls and world fruit pickups", true, nil, 2, "LogFruitRolls", "LogFruitRolls")
+    addToggle(cWebhook, "Log Notable Boss / Raid Drops", "Records rare drops and belt milestones", true, nil, 3, "LogNotableDrops", "LogNotableDrops")
+    addButton(cWebhook, "Reset Session Counters", false, function()
+        State.SessionRolls = 0
+        State.SessionEvents = 0
+        fruitStatus.Text = "Gacha Cooldown: Ready  |  Session Rolls: 0"
+    end, 4)
+
+    -- [DOJO & DRAGON]
+    local cDojo = createCard(TabDojo, "Dragon Dojo & Belt Quests", "Hydra Island Dojo Trainer progression and belt tasks", 1)
+    dojoStatus = addStatusBox(cDojo, "Dojo Target: Black Belt  |  Craft: Dragonheart", 1)
+    addToggle(cDojo, "Auto Dojo Belt Quests", "Tracks and automates active Dragon Dojo belt tasks", false, function(v)
+        dojoStatus.Text = v and ("Running Dojo Belt: " .. State.SelectedBelt) or ("Dojo Target: " .. State.SelectedBelt)
+    end, 2, "AutoDojoBelt", "AutoDojoBelt")
+    addDropdown(cDojo, "Belt Tier Selector", {
+        "White Belt", "Yellow Belt", "Orange Belt", "Green Belt", "Blue Belt", "Purple Belt", "Red Belt", "Black Belt"
+    }, "Black Belt", function(v)
+        dojoStatus.Text = "Dojo Target: " .. v .. "  |  Craft: " .. State.SelectedCraftItem
+    end, 3, "SelectedBelt")
+
+    local cDragon = createCard(TabDojo, "Dragon Hunter, Crafting & Draco", "Blaze Ember farming, Dragon weapons, and Draco race", 2)
+    addToggle(cDragon, "Auto Dragon Hunter Quests", "Farms Blaze Embers and Dragon Hunter tasks", false, nil, 1, "AutoDragonHunter", "AutoDragonHunter")
+    addDropdown(cDragon, "Craft Recipe Focus", {
+        "Dragonheart", "Dragonstorm", "Volcanic Magnet", "Dino Hood", "Dragon Tether"
+    }, "Dragonheart", function(v)
+        dojoStatus.Text = "Dojo Target: " .. State.SelectedBelt .. "  |  Craft: " .. v
+    end, 2, "SelectedCraftItem")
+    addToggle(cDragon, "Draco Race & Trial Helper", "Assists Draco race unlock, tether, and trial steps", false, nil, 3, "AutoDracoProgress", "AutoDracoProgress")
+
+    ----------------------------------------------------------------------------
+    -- DRAGGING (CLAMPED) & MINIMIZE / CLOSE
+    ----------------------------------------------------------------------------
+    do
+        local dragging = false
+        local dragStart, startPos
+
+        trackConn(TopBar.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                if ActiveDropdownClose then
+                    ActiveDropdownClose()
+                    ActiveDropdownClose = nil
+                end
+                dragging = true
+                dragStart = input.Position
+                startPos = MainFrame.Position
+                MainStroke.Color = Theme.Crimson
+            end
+        end))
+
+        trackConn(UserInputService.InputChanged:Connect(function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local delta = input.Position - dragStart
+                local rawPos = UDim2.new(
+                    0, startPos.X.Offset + delta.X,
+                    0, startPos.Y.Offset + delta.Y
+                )
+                local targetPos = clampWindowPosition(rawPos)
+                if State.LaglessMode then
+                    MainFrame.Position = targetPos
+                else
+                    playTween(MainFrame, { Position = targetPos }, 0.06)
+                end
+            end
+        end))
+
+        trackConn(UserInputService.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = false
+                MainStroke.Color = Theme.BorderIdle
+            end
+        end))
+    end
+
+    local function toggleMinimize(forceState)
+        if ActiveDropdownClose then
+            ActiveDropdownClose()
+            ActiveDropdownClose = nil
+        end
+        if forceState ~= nil then
+            State.Minimized = forceState
+        else
+            State.Minimized = not State.Minimized
+        end
+        MainFrame.Visible = not State.Minimized
+        RestorePill.Visible = State.Minimized
+        updateHUDVisibility()
+    end
+
+    MinBtn.MouseButton1Click:Connect(function()
+        toggleMinimize(true)
+    end)
+
+    RestorePill.MouseButton1Click:Connect(function()
+        toggleMinimize(false)
+    end)
+
+    CloseBtn.MouseButton1Click:Connect(function()
+        disconnectLocalUI()
+        if onCloseCallback then
+            pcall(onCloseCallback)
+        end
+        ScreenGui:Destroy()
+    end)
+
+    -- Activate Default Tab
+    selectTab(State.ActiveTab or "Main / Auto Farm")
+    syncFromState()
+
+    return {
+        ScreenGui = ScreenGui,
+        MainFrame = MainFrame,
+        KeybindsHUD = KeybindsHUD,
+        HUDList = HUDList,
+        DropdownOverlay = DropdownOverlay,
+        Tabs = Tabs,
+        TabButtons = TabButtons,
+        Controls = Controls,
+        Status = {
+            Farm = farmStatus,
+            Fruit = fruitStatus,
+            Teleport = teleStatus,
+            Perf = perfStatus,
+            Misc = miscStatus,
+            Trade = tradeSummary,
+            Dojo = dojoStatus,
+        },
+        SelectTab = selectTab,
+        SyncFromState = syncFromState,
+        ApplyPerformanceMode = applyPerformanceMode,
+        ToggleMinimize = toggleMinimize,
+        Destroy = function()
+            disconnectLocalUI()
+            if ScreenGui and ScreenGui.Parent then
+                ScreenGui:Destroy()
+            end
+        end,
+    }
+end
